@@ -1,36 +1,38 @@
-# CLAUDE.md
+# CLAUDE.md — @ghayma/auth (Ghayma-Auth-SDK)
 
-> **Source of truth — Ghayma-Architect.** Before changing platform behavior, read the relevant page in the Ghayma-Architect repo (sibling folder `Ghayma-Architect/`); update it in the same work-cycle after merging a behavior change. Every PR here carries the `Ghayma-Architect updated / not needed` checkbox.
+> **Source of truth — Ghayma-Architect.** Before changing platform behavior, read the relevant page in the Ghayma-Architect repo (sibling folder `Ghayma-Architect/`). Every PR here carries the `Ghayma-Architect updated / not needed` checkbox.
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+## What this is
 
-## Project Overview
+`@ghayma/auth` is a **deprecated alias**. The whole package is one line:
 
-`@ghayma/auth` — a zero-dependency client-side authentication SDK for Ghayma Auth. Works in browsers, Node.js 18+, Deno, Bun, and React Native (requires native `fetch`).
+```ts
+// src/index.ts
+export * from "@ghayma/sdk/client";
+```
+
+The code that used to live here (`GhaymaAuth`, the HTTP client, the token manager, the types) moved to `@ghayma/sdk` and is maintained in `../Admin-SDK/src/client/`. **Fix bugs and add features there, never here.** No further features land in this package; it exists so that apps which installed `@ghayma/auth` keep working.
+
+**The repo is public.** Nothing internal goes into code, comments, tests or PRs.
+
+## Rules that always apply
+
+The workspace root `CLAUDE.md` holds the full version. In short:
+- Work in a worktree cut from a fresh `origin/main`, one session per worktree. One PR for the change; the maintainer merges. Never push to `main`, never merge.
+- **Publishing is the maintainer's step** (`npm publish`, 2FA; steps in `deploy.md`). Never publish, tag or bump the version unless asked.
+- No `Co-Authored-By` or AI attribution in commits, PRs or repo content.
 
 ## Commands
 
-- **Build:** `npm run build` (uses tsup, outputs ESM + CJS to `dist/`)
-- **Dev/watch:** `npm run dev`
-- **Type check:** `npm run typecheck`
-- **Test:** `npm test` (builds, then runs `node --test` over `test/*.test.mjs`)
+- `npm run build` — tsup, ESM + CJS into `dist/`
+- `npm run typecheck`
+- `npm test` — builds, then `node --test` over `test/*.test.mjs`
 
-Tests use the Node built-in test runner and a stubbed global `fetch`, and import the **built** `dist/` output — so they assert what actually ships, not just source. No test dependencies; the zero-dependency property covers devDependencies too.
+CI (`ci`, GitHub-hosted, Node 22): `npm ci`, `npm run typecheck`, `npm test`.
 
-## Architecture
+## What to know before touching it
 
-Four source files in `src/`, single entry point:
-
-- **`index.ts`** — `GhaymaAuth` class (the public API; `EspaceAuth` is exported as a deprecated back-compat alias). Orchestrates auth flows (register, login, logout, OAuth, password reset, user profile) and manages auto-refresh scheduling and auth state event listeners.
-- **`client.ts`** — `HttpClient` class. Internal HTTP layer using native `fetch`. All requests go to `{baseUrl}/v1/{appSlug}{path}`. Handles auth headers, timeouts (15s default), and maps errors to `AuthError`.
-- **`token.ts`** — `TokenManager` class. Stores access/refresh tokens with expiry tracking. Supports `"memory"` or `"localStorage"` strategies. localStorage key: `espace_auth_session` (kept unchanged across the Ghayma rebrand so existing users stay signed in — do not rename).
-- **`types.ts`** — All TypeScript interfaces, param types, event types, and the `AuthError` class.
-
-## Key Patterns
-
-- **Token auto-refresh:** Schedules a `setTimeout` 60s before token expiry. `ensureToken()` is called before authenticated requests and triggers refresh if expired (30s buffer).
-- **Auth events:** Listeners receive `AuthEvent` (`SIGNED_IN`, `SIGNED_OUT`, `TOKEN_REFRESHED`, `USER_UPDATED`) + current session. Listener errors are silently caught.
-- **Auth header per call:** `HttpClient.post` defaults to `auth = false` (most POST routes are public) — every method hitting a JWT-protected route must pass `true` as the 3rd arg. `get`/`patch`/`del` default to `true`.
-- **TOTP enrolment is dual-auth:** `/2fa/totp/enroll` and `/2fa/totp/confirm` are public routes that authenticate inside the handler via either a Bearer JWT (voluntary) or a `forced_enroll` `enroll_token` in the body (enforced login, no session yet). The server checks the Bearer header **first and never falls back** to the token, so the SDK attaches the JWT only when no `enroll_token` was passed.
-- **OAuth flow:** Server redirects back with tokens in URL fragment (`#access_token=...`). `handleOAuthFragment()` parses them and cleans up the URL.
-- **Dual output:** tsup builds both ESM (`.js`) and CJS (`.cjs`) with `.d.ts` declarations. Package uses conditional exports.
+- **It has one runtime dependency**, `@ghayma/sdk` (`^1.1.0`). tsup leaves it external, so the built `dist/` re-exports from the consumer's `node_modules` at run time.
+- **Tests run the built alias against the version in `package-lock.json`**, not against the SDK's current source. The lockfile pins an old `@ghayma/sdk`, so the suite cannot see behaviour added since (it still exercises only the legacy server-key env names). Before trusting a green run for a newer behaviour, update the locked version.
+- The only work that belongs here: raising the `@ghayma/sdk` range or the lockfile after a client-entry release, keeping the deprecation notice and README accurate, and security updates.
+- The deprecated export `EspaceAuth` reaches consumers through the re-export; it is defined in `@ghayma/sdk`.
